@@ -154,7 +154,8 @@ test('loads the Slate graph and supports target actions and project preset selec
   assert.equal(tree.getTreeItem(example).contextValue, 'slateTargetRun');
   assert.deepEqual(messages, []);
   tree.projects = [project];
-  const actionOutput = { show() {}, appendLine() {} };
+  const actionLog = [];
+  const actionOutput = { show() {}, appendLine(line) { actionLog.push(line); } };
   const diagnostics = new Map();
   await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'build', frameTest);
   await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'build', playback);
@@ -168,7 +169,11 @@ test('loads the Slate graph and supports target actions and project preset selec
   await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'test', frameScript);
   await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'run', example);
   assert.deepEqual(Array.from(launched[2]), ['test', '--root', workspace, '--target', 'frame_script']);
-  assert.deepEqual(Array.from(launched[3]), ['run', '--root', workspace, '--target', 'playback_example']);
+  assert.deepEqual(Array.from(launched[3]), ['run', '--root', workspace, '--tests', '--target', 'playback_example']);
+  assert.deepEqual(actionLog.slice(-2), [
+    `[Slate] ${JSON.stringify([executable, ...launched[3]])}`,
+    '[Slate] Run succeeded (exit 0)',
+  ]);
 
   testsUnavailable = true;
   const fallback = await tree.readProject({ name: 'project', uri: uri(workspace) });
@@ -190,10 +195,10 @@ test('loads the Slate graph and supports target actions and project preset selec
   await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'build', frameTest);
   await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'test', frameTest);
   await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'run', example);
-  assert.deepEqual(Array.from(launched[5]), ['gen', ...selectedArgs]);
+  assert.deepEqual(Array.from(launched[5]), ['gen', ...selectedArgs, '--tests']);
   assert.deepEqual(Array.from(launched[6]), ['build', ...selectedArgs, '--tests', '--target', 'frame_test']);
   assert.deepEqual(Array.from(launched[7]), ['test', ...selectedArgs, '--target', 'frame_test']);
-  assert.deepEqual(Array.from(launched[8]), ['run', ...selectedArgs, '--target', 'playback_example']);
+  assert.deepEqual(Array.from(launched[8]), ['run', ...selectedArgs, '--tests', '--target', 'playback_example']);
 
   const reloaded = new exports.TargetTree({ appendLine() {} }, workspaceState);
   assert.equal((await reloaded.readProject(workspaceFolder)).graph.preset, 'tests');
@@ -254,7 +259,7 @@ test('loads the Slate graph and supports target actions and project preset selec
     assert.equal(node.inputs.size, 3);
     await exports.executeAction(nestedTree, new Map(), actionOutput, diagnostics, 'run', hello);
     const values = index === 0 ? ['tcp://127.0.0.1:8000', '127.0.0.1:8000', '/hello.c'] : ['argument with spaces'];
-    assert.deepEqual(Array.from(launched.at(-1)), ['run', '--root', root, '--target', 'hello', '--', ...values]);
+    assert.deepEqual(Array.from(launched.at(-1)), ['run', '--root', root, '--tests', '--target', 'hello', '--', ...values]);
   }
   const directoryId = apps.id;
   await nestedTree.refresh();

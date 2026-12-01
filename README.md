@@ -15,8 +15,8 @@ Browse, build, test, and run Slate targets from the VS Code sidebar.
 4. Expand a project and use **Select Preset** if needed. Next to a target, use
    **Build Target**, **Test Target**, or **Run Executable**.
 
-Build and test logs appear in **Output → Slate Build**. Executable output
-appears in **Output → Slate Run**.
+Slate shows the command it launches and streams its output to **Output → Slate**.
+The same channel shows project discovery diagnostics.
 
 ## Browse projects and choose a preset
 
@@ -36,13 +36,13 @@ Library targets loaded through `libraries` appear in each project that uses
 them. Slate groups libraries outside the project root under `external`.
 Saving a shared manifest in VS Code refreshes its projects.
 
-The tree shows tests that the active preset and toolchain can admit, including
-script tests. **Test** appears for host-runnable tests and **Run** for
-host-runnable executables. Use a matching preset for targets gated by it.
+The active preset and toolchain determine which tests, benchmarks, and
+examples appear. Use **Test** for benchmarks registered as tests and **Run**
+for standalone executables. Actions use the same target graph as the tree.
 
 Click the gear on a project row to **Generate Ninja Files** for its active
 preset and toolchain. This runs `slate gen` and writes `build.ninja` and
-`compile_commands.json` without compiling. Output appears in **Slate Build**.
+`compile_commands.json` without compiling. Output appears in **Output → Slate**.
 
 To use a particular Slate installation, set `slate.executable` to the path of
 the CLI in the archive's `bin/` directory on the workspace host.
