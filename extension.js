@@ -431,7 +431,6 @@ function streamAction(program, args, cwd, output, label, signal, onLine) {
     const child = spawn(program, args, {
       cwd, signal, windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, SLATE_CONSOLE: '1', NO_COLOR: '1', CLICOLOR_FORCE: '0' },
     });
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding('utf8').on('data', chunk => output.append(chunk));
@@ -469,14 +468,15 @@ async function executeAction(tree, active, output, diagnostics, action, item) {
     node = selection?.node;
   }
   if (!node) return;
-  const { folder, settings, graph } = node.project ?? node;
+  const project = node.project ?? node;
+  const { folder, settings, graph } = project;
   const buildDirectory = fileKey(graph.buildDirectory);
   const running = active.get(buildDirectory);
   if (running) {
     throw new Error(`Slate task '${running.title}' is still active in ${graph.buildDirectory}.`);
   }
   const args = [action, ...settings.selectors];
-  if (action === 'build' && node.project.includesTests) args.push('--tests');
+  if (action !== 'test' && project.includesTests) args.push('--tests');
   if (node.target) args.push('--target', node.target.name);
   const title = `${actions[action]} ${node.label}`;
   const cwd = folder.uri.fsPath;
@@ -511,12 +511,12 @@ async function executeAction(tree, active, output, diagnostics, action, item) {
     }, async (_, token) => {
       const cancellation = token.onCancellationRequested(launch.cancel);
       try {
-        // The Output view keeps its scroll lock when switching channels.
+        // Follow new output in the Slate channel.
         await vscode.commands.executeCommand('setContext', 'outputView.scrollLock', false);
-        if (generate) output.appendLine(`[Slate] ${title}`);
+        output.appendLine(`[Slate] ${JSON.stringify([settings.program, ...args])}`);
         const code = await streamAction(settings.program, args, cwd, output, actions[action], controller.signal,
           collection && (line => recordProblem(line, graph.buildDirectory, problems)));
-        if (generate && code === 0) output.appendLine('[Slate] Generate succeeded (exit 0)');
+        if (code === 0) output.appendLine(`[Slate] ${actions[action]} succeeded (exit 0)`);
       } finally {
         cancellation.dispose();
         if (!controller.signal.aborted) collection?.set([...problems.values()]);
@@ -529,9 +529,7 @@ async function executeAction(tree, active, output, diagnostics, action, item) {
 }
 
 function activate(context) {
-  const output = vscode.window.createOutputChannel('Slate');
-  const buildOutput = vscode.window.createOutputChannel('Slate Build', 'slate-log');
-  const runOutput = vscode.window.createOutputChannel('Slate Run', 'slate-log');
+  const output = vscode.window.createOutputChannel('Slate', 'slate-log');
   const tree = new TargetTree(output, context.workspaceState);
   const active = new Map();
   const diagnostics = new Map();
@@ -544,12 +542,11 @@ function activate(context) {
     }
   });
   const manifests = vscode.workspace.createFileSystemWatcher('**/slate.json', false, true, false);
-  context.subscriptions.push(output, tree, view, { dispose() {
+  context.subscriptions.push(tree, view, { dispose() {
     const pending = [...active.values()];
     for (const launch of pending) launch.cancel();
     void Promise.allSettled(pending.map(launch => launch.done)).then(() => {
-      buildOutput.dispose();
-      runOutput.dispose();
+      output.dispose();
       for (const collection of diagnostics.values()) collection.dispose();
     });
   } },
@@ -578,7 +575,7 @@ function activate(context) {
     const command = action === 'gen' ? 'slate.generate' : `slate.${action}Target`;
     context.subscriptions.push(vscode.commands.registerCommand(command, async item => {
       try {
-        await executeAction(tree, active, action === 'run' ? runOutput : buildOutput, diagnostics, action, item);
+        await executeAction(tree, active, output, diagnostics, action, item);
       } catch (error) {
         const message = `Slate ${label}: ${error.message}`;
         output.appendLine(message);
