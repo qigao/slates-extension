@@ -2,7 +2,7 @@
   "name": "slates-extension",
   "displayName": "Slate Build",
   "description": "Generate Ninja files and browse, build, test, and run Slate targets.",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "license": "Apache-2.0",
   "publisher": "slates-build",
   "repository": { "type": "git", "url": "https://github.com/qigao/slates-extension.git" },
