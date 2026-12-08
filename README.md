@@ -54,10 +54,12 @@ the CLI in the archive's `bin/` directory on the workspace host.
 ```
 
 Click **Select Preset** next to the gear on the project row. The picker lists
-presets from `slate.json` and its included files. Selecting a preset refreshes
-the tree and applies it to Generate, Build, Test, and Run. The extension saves
-the selection per Slate project. Choose **Use Configured Preset** to
-return to the workspace setting or the project default.
+presets from `slate.json` and its included files, omitting presets marked
+`"hidden": true` that exist only as `inherits` bases. Each entry shows its
+resolved config and features, for example `release · vulkan, shader`. Selecting
+a preset refreshes the tree and applies it to Generate, Build, Test, and Run.
+The extension saves the selection per Slate project. Choose **Use Configured
+Preset** to return to the workspace setting or the project default.
 
 Set `slate.preset`, `slate.platform`, `slate.compiler`, or
 `slate.buildDirectory` as needed. Leaving a selector empty lets Slate pick

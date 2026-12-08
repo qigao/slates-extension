@@ -83,23 +83,39 @@ async function readPresets(folder) {
     loaded.add(key);
   }
   await load(path.join(root, 'slate.json'));
+  return { defaultPreset, presets };
+}
 
-  function configFor(name) {
+function isIdentifier(value) {
+  return typeof value === 'string' && value.length > 0 &&
+    value !== '.' && value !== '..' && !/[^\w.-]/.test(value);
+}
+
+function presetChoices(presets) {
+  function resolve(name) {
     const visited = new Set();
+    const features = [];
     let config;
     for (let current = name; current !== undefined;) {
       const preset = presets.get(current);
-      if (!preset || visited.has(current) || visited.size >= 128) return undefined;
+      if (!preset || typeof preset !== 'object' || Array.isArray(preset) ||
+          visited.has(current) || visited.size >= 128) return undefined;
+      if (preset.hidden !== undefined && typeof preset.hidden !== 'boolean') return undefined;
+      if (preset.features !== undefined) {
+        if (!Array.isArray(preset.features) || !preset.features.every(isIdentifier)) return undefined;
+        features.push(preset.features);
+      }
       visited.add(current);
       if (config === undefined) config = preset.config;
       current = preset.inherits;
     }
-    return typeof config === 'string' && config !== '.' && config !== '..' && /^[\w.-]+$/.test(config)
-      ? config : undefined;
+    if (!isIdentifier(config)) return undefined;
+    return { name, config, features: [...new Set(features.reverse().flat())] };
   }
-  const choices = [...presets.keys()].sort((a, b) => a.localeCompare(b))
-    .map(name => ({ name, config: configFor(name) })).filter(preset => preset.config);
-  return { defaultPreset, choices };
+  return [...presets.keys()].sort((a, b) => a.localeCompare(b))
+    .filter(name => presets.get(name)?.hidden !== true)
+    .map(resolve)
+    .filter(Boolean);
 }
 
 function presetStateKey(projectId) {
@@ -114,16 +130,20 @@ async function selectPreset(tree, refresh, item) {
       tree.projects.map(project => ({ label: project.label, description: project.folder.uri.fsPath, project })),
       { placeHolder: 'Select a Slate project' }))?.project;
   if (!project) return;
-  const { defaultPreset, choices } = await readPresets(project.folder);
+  const { defaultPreset, presets } = await readPresets(project.folder);
   const configured = projectSettings(project.folder).preset || defaultPreset;
   const state = tree.workspaceState;
   const key = presetStateKey(project.id);
   const override = state.get(key);
   const items = [
     { label: 'Use Configured Preset', description: [configured, override === undefined && 'Active'].filter(Boolean).join(' · ') },
-    ...choices.map(({ name, config }) => ({
+    ...presetChoices(presets).map(({ name, config, features }) => ({
       label: name,
-      description: [config !== name && config, name === override && 'Active'].filter(Boolean).join(' · '),
+      description: [
+        config !== name && config,
+        features.join(', '),
+        name === override && 'Active',
+      ].filter(Boolean).join(' · '),
       preset: name,
     })),
   ];
@@ -315,7 +335,15 @@ class TargetTree {
       return this.projectError(project, error);
     }
     try {
-      project.settings = projectSettings(folder, this.workspaceState.get(presetStateKey(id)));
+      const key = presetStateKey(id);
+      if (this.workspaceState.get(key) !== undefined) {
+        // Slate reports manifest errors when loading the graph.
+        const manifest = await readPresets(folder).catch(() => undefined);
+        if (manifest?.presets.get(this.workspaceState.get(key))?.hidden === true) {
+          await this.workspaceState.update(key, undefined);
+        }
+      }
+      project.settings = projectSettings(folder, this.workspaceState.get(key));
       const { program, selectors } = project.settings;
       const queryGraph = async flags => {
         const { stdout } = await execute(program, ['graph', '--format', 'json', ...flags, ...selectors], {

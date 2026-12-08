@@ -50,12 +50,18 @@ test('loads the Slate graph and supports target actions and project preset selec
       '    "debug": { "inherits": "base", "config": "debug" },',
       '    "release": { "inherits": "base", "config": "release" },',
       '    "debug-msvc": { "inherits": "debug", "vsDevCmd": "missing" },',
+      '    "optimized": { "hidden": true, "config": "release", "features": ["vulkan"] },',
+      '    "gpu": { "inherits": "optimized", "features": ["shader", "vulkan"] },',
+      '    "bad-shape": { "inherits": "release", "features": "shader" },',
+      '    "bad-base": { "hidden": true, "config": "release", "features": ["bad feature"] },',
+      '    "bad-derived": { "inherits": "bad-base", "features": ["shader"] },',
       '  },',
       '}',
     ].join('\n')],
     [path.join('slates', 'base.json'), '\uFEFF{"presets":{"base":{"buildDir":"out//build,}"}}}'],
   ]);
   let pickLabel;
+  let pickerDescriptions = [];
   let pickerItems;
   const vscode = {
     EventEmitter: class { fire() {} },
@@ -68,6 +74,7 @@ test('loads the Slate graph and supports target actions and project preset selec
       }),
       showQuickPick: async items => {
         pickerItems = Array.from(items, item => item.label);
+        pickerDescriptions = Array.from(items, item => item.description);
         return items.find(item => item.label === pickLabel);
       },
     },
@@ -188,7 +195,9 @@ test('loads the Slate graph and supports target actions and project preset selec
   const refresh = () => tree.refresh();
   expectedPreset = pickLabel = 'tests';
   await exports.selectPreset(tree, refresh, fallback);
-  assert.deepEqual(pickerItems, ['Use Configured Preset', 'debug', 'debug-msvc', 'release', 'tests']);
+  assert.deepEqual(pickerItems, ['Use Configured Preset', 'debug', 'debug-msvc', 'gpu', 'release', 'tests']);
+  assert.equal(pickerDescriptions[pickerItems.indexOf('gpu')], 'release · vulkan, shader');
+  assert.equal(pickerDescriptions[pickerItems.indexOf('optimized')], undefined);
   assert.equal(tree.getTreeItem(tree.projects[0]).description, 'tests · native · clang');
   const selectedArgs = ['--root', workspace, '--preset', 'tests'];
   await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'gen', tree.projects[0]);
@@ -202,6 +211,17 @@ test('loads the Slate graph and supports target actions and project preset selec
 
   const reloaded = new exports.TargetTree({ appendLine() {} }, workspaceState);
   assert.equal((await reloaded.readProject(workspaceFolder)).graph.preset, 'tests');
+
+  const rootManifest = JSON.parse(manifests.get('slate.json'));
+  rootManifest.presets.tests.hidden = true;
+  manifests.set('slate.json', JSON.stringify(rootManifest));
+  expectedPreset = undefined;
+  await tree.refresh();
+  assert.equal(tree.projects[0].graph.preset, 'debug');
+  delete rootManifest.presets.tests.hidden;
+  manifests.set('slate.json', JSON.stringify(rootManifest));
+  await tree.refresh();
+  assert.equal(tree.projects[0].graph.preset, 'debug');
 
   expectedPreset = pickLabel = 'debug-msvc';
   await exports.selectPreset(tree, refresh);
