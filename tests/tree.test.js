@@ -31,7 +31,7 @@ test('loads the Slate graph and supports target actions and project preset selec
       target('frame_data', 'media/tests/fixtures', { kind: 'header_only', runnable: true }),
       target('frame_static', 'media/tests/fixtures', { kind: 'static', runnable: true }),
       target('frame_plugin', 'media/tests/fixtures', { kind: 'shared', runnable: true }),
-      target('frame_script', 'media/tests/scripts', { kind: 'header_only', runnable: true, test: true }),
+      target('frame_script', 'media/tests/scripts', { kind: 'header_only', test: true }),
       target('playback_example', 'media/examples', { kind: 'executable', runnable: true }),
     ],
   };
@@ -149,7 +149,7 @@ test('loads the Slate graph and supports target actions and project preset selec
   assert.equal(child(child(unicode, 'data'), 'Download.cmake').file, script);
   assert.equal(child(child(child(unicode, 'Generated'), 'unicode'), 'UnicodeData.txt').file, output);
   assert.equal(tree.getTreeItem(legacy).collapsibleState, 0);
-  assert.equal(tree.getTreeItem(frameTest).contextValue, 'slateTargetTest');
+  assert.equal(tree.getTreeItem(frameTest).contextValue, 'slateTargetRunTest');
   const testFolder = child(child(child(project, 'Targets'), 'media'), 'tests');
   assert.equal(testFolder.children.includes(frameTest), true);
   assert.deepEqual(Array.from(tree.getChildren(child(testFolder, 'fixtures'))), [frameData, framePlugin, frameStatic]);
@@ -209,6 +209,16 @@ test('loads the Slate graph and supports target actions and project preset selec
   assert.deepEqual(Array.from(launched[7]), ['test', ...selectedArgs, '--target', 'frame_test']);
   assert.deepEqual(Array.from(launched[8]), ['run', ...selectedArgs, '--tests', '--target', 'playback_example']);
 
+  pickLabel = 'frame_test';
+  await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'run');
+  assert.deepEqual(pickerItems, ['frame_test', 'playback_example']);
+  assert.deepEqual(Array.from(launched[9]), ['run', ...selectedArgs, '--tests', '--target', 'frame_test']);
+
+  pickLabel = 'frame_script';
+  await exports.executeAction(tree, new Map(), actionOutput, diagnostics, 'test');
+  assert.deepEqual(pickerItems, ['frame_test', 'frame_script']);
+  assert.deepEqual(Array.from(launched[10]), ['test', ...selectedArgs, '--target', 'frame_script']);
+
   const reloaded = new exports.TargetTree({ appendLine() {} }, workspaceState);
   assert.equal((await reloaded.readProject(workspaceFolder)).graph.preset, 'tests');
 
@@ -235,10 +245,15 @@ test('loads the Slate graph and supports target actions and project preset selec
 
   const nestedRoots = ['fetch', 'health-check'].map(name => path.join(workspace, 'apps', name));
   const sharedManifest = path.join(workspace, 'libs', 'http.json');
+  const nestedManifests = nestedRoots.map(root => path.join(root, 'slate.json'));
+  vscode.workspace.fs.stat = async ({ fsPath }) => {
+    if (nestedManifests.includes(fsPath)) return { type: 1 };
+    throw Object.assign(new Error(fsPath), { code: 'FileNotFound' });
+  };
   vscode.workspace.findFiles = async pattern => {
     assert.equal(pattern.base, workspaceFolder);
     assert.equal(pattern.pattern, '**/slate.json');
-    return [workspace, ...nestedRoots, nestedRoots[0]].map(root => uri(path.join(root, 'slate.json')));
+    return [...nestedManifests, nestedManifests[0]].map(uri);
   };
   vscode.workspace.getConfiguration = () => ({ get: (key, fallback) => key === 'runArguments' ? {
     'apps/fetch/hello': ['tcp://127.0.0.1:8000', '127.0.0.1:8000', '/hello.c'],
@@ -262,15 +277,14 @@ test('loads the Slate graph and supports target actions and project preset selec
   `, { exports, process, launched, AbortController, require: name => requires[name] ?? require(name) });
   const nestedTree = new exports.TargetTree({ appendLine() {} }, workspaceState);
   await nestedTree.refresh();
-  assert.deepEqual(Array.from(nestedTree.projects, node => node.label), ['project', 'apps/fetch', 'apps/health-check']);
-  assert.deepEqual(Array.from(nestedTree.getChildren()), [nestedTree.projects[0]]);
-  assert.equal(nestedTree.getTreeItem(nestedTree.projects[0]).collapsibleState, 2);
-  const apps = child(nestedTree.projects[0], 'apps');
+  assert.deepEqual(Array.from(nestedTree.projects, node => node.label), ['apps/fetch', 'apps/health-check']);
+  const [apps] = nestedTree.getChildren();
+  assert.equal(apps.label, 'apps');
   assert.deepEqual(Array.from(nestedTree.getChildren(apps), node => nestedTree.getTreeItem(node).label),
     ['fetch', 'health-check']);
   assert.equal(nestedTree.getTreeItem(apps).contextValue, undefined);
   for (const [index, root] of nestedRoots.entries()) {
-    const node = nestedTree.projects[index + 1];
+    const node = nestedTree.projects[index];
     assert.equal(nestedTree.getTreeItem(node).collapsibleState, 1);
     const [hello, cnet] = node.targets;
     assert.equal(nestedTree.getTreeItem(hello).contextValue, 'slateTargetRun');
@@ -283,8 +297,63 @@ test('loads the Slate graph and supports target actions and project preset selec
   }
   const directoryId = apps.id;
   await nestedTree.refresh();
-  assert.equal(child(nestedTree.projects[0], 'apps').id, directoryId);
-  assert.equal(nestedTree.getChildren(child(nestedTree.projects[0], 'apps')).length, 2);
+  assert.equal(nestedTree.getChildren()[0].id, directoryId);
+  assert.equal(nestedTree.getChildren(nestedTree.getChildren()[0]).length, 2);
+});
+
+test('uses the nearest manifest root and Slate defaults without workspace settings', async () => {
+  const rootFolder = { name: 'root project', uri: uri(workspace) };
+  const sourceFolder = { name: 'source', uri: uri(path.join(workspace, 'app', 'src')) };
+  const nestedFolder = { name: 'nested', uri: uri(path.join(workspace, 'examples', 'nested')) };
+  const manifestRoots = [workspace, nestedFolder.uri.fsPath];
+  const vcsWorkspace = {
+    isTrusted: true,
+    workspaceFolders: [sourceFolder],
+    findFiles: async () => assert.fail('Project roots should not scan for descendant manifests'),
+    fs: {
+      stat: async ({ fsPath }) => {
+        if (manifestRoots.some(root => fsPath === path.join(root, 'slate.json'))) return { type: 1 };
+        throw Object.assign(new Error(fsPath), { code: 'FileNotFound' });
+      },
+    },
+    getConfiguration: () => ({ get: (_key, fallback) => fallback }),
+  };
+  const vscode = {
+    workspace: vcsWorkspace,
+    EventEmitter: class { fire() {} },
+    FileType: { File: 1 },
+    Uri: { file: uri, joinPath: (root, file) => uri(path.join(root.fsPath, file)) },
+  };
+  const execFile = () => assert.fail('Expected the promisified execFile API');
+  const graphRoots = [];
+  execFile[promisify.custom] = async (program, args, { cwd }) => {
+    assert.equal(program, executable);
+    assert.deepEqual([...args], ['graph', '--format', 'json', '--tests', '--root', cwd]);
+    graphRoots.push(cwd);
+    return { stdout: JSON.stringify({
+      preset: 'manifest-default', platform: 'native', compiler: 'clang',
+      buildDirectory: path.join(cwd, 'out'), inputs: [], targets: [],
+    }) };
+  };
+  const exports = {};
+  const requires = { vscode, 'node:child_process': { execFile } };
+  const code = readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+  vm.runInNewContext(code + '\nexports.TargetTree = TargetTree;', {
+    exports, process, require: name => requires[name] ?? require(name),
+  });
+  const tree = new exports.TargetTree({ appendLine: message => assert.fail(message) }, { get: () => undefined });
+
+  await tree.refresh();
+  assert.deepEqual(graphRoots.splice(0), [workspace]);
+  assert.equal(tree.projects[0].label, path.basename(workspace));
+  assert.equal(tree.projects[0].graph.preset, 'manifest-default');
+  assert.equal(tree.projects[0].folder.workspaceFolder, sourceFolder);
+
+  vcsWorkspace.workspaceFolders = [sourceFolder, rootFolder, nestedFolder];
+  await tree.refresh();
+  assert.deepEqual(graphRoots, manifestRoots);
+  assert.deepEqual(Array.from(tree.projects, project => project.label), [rootFolder.name, nestedFolder.name]);
+  assert.equal(tree.projects[0].folder.workspaceFolder, rootFolder);
 });
 
 test('keeps project ancestors, directory branches and workspace roots distinct', () => {

@@ -279,15 +279,31 @@ function canExecute(action, node) {
   if (action === 'build') return true;
   const { kind, runnable, test } = node.target;
   const executable = kind === 'executable' || kind === 'exec';
-  if (action === 'test') return runnable && test && (executable || kind === 'header_only');
-  return action === 'run' && executable && runnable && !test;
+  if (action === 'test') return test;
+  return action === 'run' && executable && runnable;
 }
 
 async function findProjectFolders() {
   const folders = vscode.workspace.workspaceFolders ?? [];
-  const projects = new Map(folders.map(folder => [fileKey(folder.uri.fsPath),
-    { ...folder, workspaceFolder: folder, projectPath: '' }]));
-  const matches = await Promise.all(folders.map(async workspaceFolder => {
+  const projects = new Map();
+  const containers = [];
+  const roots = await Promise.all(folders.map(folder => findManifestRoot(folder.uri.fsPath)));
+  for (const [index, folder] of folders.entries()) {
+    const root = roots[index];
+    if (!root) {
+      containers.push(folder);
+      continue;
+    }
+    const key = fileKey(root);
+    const direct = key === fileKey(folder.uri.fsPath);
+    if (direct || !projects.has(key)) {
+      projects.set(key, {
+        uri: vscode.Uri.file(root), name: direct ? folder.name : path.basename(root),
+        workspaceFolder: folder, projectPath: '',
+      });
+    }
+  }
+  const matches = await Promise.all(containers.map(async workspaceFolder => {
     const manifests = await vscode.workspace.findFiles(
       new vscode.RelativePattern(workspaceFolder, '**/slate.json'),
       '**/{.git,node_modules,out,build,target}/**');
@@ -303,6 +319,18 @@ async function findProjectFolders() {
     }
   }
   return [...projects.values()];
+}
+
+async function findManifestRoot(directory) {
+  for (let current = directory; ; current = path.dirname(current)) {
+    try {
+      const manifest = vscode.Uri.file(path.join(current, 'slate.json'));
+      if ((await vscode.workspace.fs.stat(manifest)).type & vscode.FileType.File) return current;
+    } catch (error) {
+      if (error.code !== 'FileNotFound') throw error;
+    }
+    if (path.dirname(current) === current) return undefined;
+  }
 }
 
 class TargetTree {
@@ -407,8 +435,9 @@ class TargetTree {
       const { kind, manifest } = node.target;
       const testable = canExecute('test', node);
       const runnable = canExecute('run', node);
-      item.contextValue = testable ? 'slateTargetTest' : runnable ? 'slateTargetRun' : 'slateTargetBuild';
-      item.iconPath = new vscode.ThemeIcon(testable ? 'beaker' : runnable ? 'file-code' : 'package');
+      const capabilities = `${runnable ? 'Run' : ''}${testable ? 'Test' : ''}`;
+      item.contextValue = `slateTarget${capabilities || 'Build'}`;
+      item.iconPath = new vscode.ThemeIcon(runnable ? 'file-code' : testable ? 'beaker' : 'package');
       item.description = kind;
       item.tooltip = manifest;
       item.command = { command: 'vscode.open', title: 'Open module manifest', arguments: [vscode.Uri.file(manifest)] };

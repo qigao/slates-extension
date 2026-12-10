@@ -2,7 +2,7 @@
   "name": "slates-extension",
   "displayName": "Slate Build",
   "description": "Generate Ninja files and browse, build, test, and run Slate targets.",
-  "version": "0.1.20",
+  "version": "0.1.22",
   "license": "Apache-2.0",
   "publisher": "slates-build",
   "repository": { "type": "git", "url": "https://github.com/qigao/slates-extension.git" },
@@ -53,8 +53,8 @@
         { "command": "slate.generate", "when": "view == slate.targets && viewItem == slateProject", "group": "inline@1" },
         { "command": "slate.selectPreset", "when": "view == slate.targets && viewItem =~ /^slateProject/", "group": "inline@2" },
         { "command": "slate.buildTarget", "when": "view == slate.targets && viewItem =~ /^slateTarget/", "group": "inline@1" },
-        { "command": "slate.testTarget", "when": "view == slate.targets && viewItem == slateTargetTest", "group": "inline@2" },
-        { "command": "slate.runTarget", "when": "view == slate.targets && viewItem == slateTargetRun", "group": "inline@2" }
+        { "command": "slate.runTarget", "when": "view == slate.targets && viewItem =~ /^slateTargetRun(Test)?$/", "group": "inline@2" },
+        { "command": "slate.testTarget", "when": "view == slate.targets && viewItem =~ /^slateTarget(Run)?Test$/", "group": "inline@3" }
       ]
     },
     "configuration": {

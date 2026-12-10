@@ -10,8 +10,10 @@ Browse, build, test, and run Slate targets from the VS Code sidebar.
 2. Install [the Slate CLI](https://github.com/qigao/slates-build), Ninja, and
    your project's compiler. Ensure `slate --version` works in a terminal, or
    set `slate.executable` to the full path of the CLI in VS Code settings.
-3. Open the directory containing `slate.json` or a parent directory as a trusted workspace.
-   Click **Slate** in the Activity Bar to open **Slate Targets**.
+3. Open a Slate project directory, a subdirectory, or a folder containing several
+   projects as a trusted workspace. Click **Slate** in the Activity Bar to open
+   **Slate Targets**. The project uses its `slate.json` defaults when no VS Code
+   overrides are configured.
 4. Expand a project and use **Select Preset** if needed. Next to a target, use
    **Build Target**, **Test Target**, or **Run Executable**.
 
@@ -20,10 +22,12 @@ The same channel shows project discovery diagnostics.
 
 ## Browse projects and choose a preset
 
-Projects follow their directories inside the workspace. For example,
-`apps/fetch/slate.json` appears under **apps → fetch**. A directory containing
-its own `slate.json` is a project node and can also contain nested projects.
-Each project's **Targets** branch groups targets by their module directories.
+Slate uses the nearest `slate.json` at or above each opened folder. Its target
+graph determines what appears under **Targets**, grouped by module directory.
+Open a nested project as its own workspace folder to browse it independently.
+
+When an opened folder has no `slate.json` at or above it, Slate browses projects
+below it. For example, `apps/fetch/slate.json` appears under **apps → fetch**.
 In a multi-root workspace, projects stay under their owning workspace folder.
 
 Each `slate.json` has its own target tree, preset, and build root, even when
